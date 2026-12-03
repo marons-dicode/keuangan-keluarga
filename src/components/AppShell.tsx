@@ -12,7 +12,6 @@ import {
   Settings,
   Menu,
   X,
-  ShieldCheck,
   LogOut,
 } from "lucide-react";
 
@@ -75,9 +74,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:w-68 lg:flex-col lg:fixed lg:inset-y-0 bg-white border-r border-slate-200">
         <div className="flex items-center gap-3 px-6 py-5 border-b border-slate-100">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-sm">
-            <ShieldCheck className="h-5 w-5" />
-          </div>
+          <img
+            src="/logo.png"
+            alt="Financial Revolution"
+            className="h-10 w-10 rounded-xl object-cover shadow-sm"
+          />
           <div>
             <p className="text-sm font-bold tracking-tight text-slate-900">
               Financial Revolution
@@ -137,9 +138,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Mobile Header */}
       <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between bg-white border-b border-slate-200 px-4 py-3">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-600 text-white">
-            <ShieldCheck className="h-4 w-4" />
-          </div>
+          <img
+            src="/logo.png"
+            alt="Financial Revolution"
+            className="h-8 w-8 rounded-lg object-cover"
+          />
           <div>
             <p className="text-sm font-bold text-slate-900">
               Financial Revolution
