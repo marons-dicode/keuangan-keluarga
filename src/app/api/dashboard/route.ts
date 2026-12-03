@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import { GoogleSheetsConfigError } from "@/lib/google-sheets";
+import {
+  GoogleSheetsConfigError,
+  readMultipleSheetsRows,
+} from "@/lib/google-sheets";
+import { initializeGoogleSheets } from "@/lib/init-sheets";
 import { hitungDashboardFR } from "@/lib/fr-engine";
 import { listHutang } from "@/lib/repositories/hutang-repo";
 import { getPengaturan } from "@/lib/repositories/pengaturan-repo";
@@ -13,6 +17,15 @@ export async function GET(request: Request) {
     const now = new Date();
     const bulan = Number(searchParams.get("bulan") || now.getMonth() + 1);
     const tahun = Number(searchParams.get("tahun") || now.getFullYear());
+
+    await initializeGoogleSheets();
+    await readMultipleSheetsRows([
+      "Rekening",
+      "Transaksi",
+      "Uang_Titipan",
+      "Hutang",
+      "Pengaturan",
+    ]);
 
     const [rekening, transaksi, titipan, hutang, pengaturan] =
       await Promise.all([

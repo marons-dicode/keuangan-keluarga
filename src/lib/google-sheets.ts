@@ -69,6 +69,18 @@ function getCredentials() {
 
 let cachedClient: sheets_v4.Sheets | null = null;
 
+// Cache baca singkat (15 detik) agar tidak boros kuota Google Sheets API
+const CACHE_TTL_MS = 15_000;
+const sheetCache = new Map<SheetName, { rows: string[][]; expiresAt: number }>();
+
+export function invalidateSheetCache(sheetName?: SheetName): void {
+  if (sheetName) {
+    sheetCache.delete(sheetName);
+  } else {
+    sheetCache.clear();
+  }
+}
+
 export function getSpreadsheetId(): string {
   const { sheetId } = getCredentials();
   return sheetId;
@@ -89,6 +101,12 @@ export function getSheetsClient(): sheets_v4.Sheets {
 }
 
 export async function readSheetRows(sheetName: SheetName): Promise<string[][]> {
+  const now = Date.now();
+  const cached = sheetCache.get(sheetName);
+  if (cached && cached.expiresAt > now) {
+    return cached.rows;
+  }
+
   const sheets = getSheetsClient();
   const spreadsheetId = getSpreadsheetId();
 
@@ -97,7 +115,51 @@ export async function readSheetRows(sheetName: SheetName): Promise<string[][]> {
     range: `${sheetName}!A2:Z`,
   });
 
-  return (res.data.values as string[][] | undefined) ?? [];
+  const rows = (res.data.values as string[][] | undefined) ?? [];
+  sheetCache.set(sheetName, { rows, expiresAt: now + CACHE_TTL_MS });
+  return rows;
+}
+
+/**
+ * Membaca beberapa sheet sekaligus dalam 1 panggilan API (batchGet)
+ * untuk menghemat kuota Read Requests Google Sheets API.
+ */
+export async function readMultipleSheetsRows(
+  sheetNames: SheetName[]
+): Promise<Record<SheetName, string[][]>> {
+  const now = Date.now();
+  const result = {} as Record<SheetName, string[][]>;
+  const missingNames: SheetName[] = [];
+
+  for (const name of sheetNames) {
+    const cached = sheetCache.get(name);
+    if (cached && cached.expiresAt > now) {
+      result[name] = cached.rows;
+    } else {
+      missingNames.push(name);
+    }
+  }
+
+  if (missingNames.length === 0) {
+    return result;
+  }
+
+  const sheets = getSheetsClient();
+  const spreadsheetId = getSpreadsheetId();
+
+  const res = await sheets.spreadsheets.values.batchGet({
+    spreadsheetId,
+    ranges: missingNames.map((name) => `${name}!A2:Z`),
+  });
+
+  const valueRanges = res.data.valueRanges ?? [];
+  missingNames.forEach((name, idx) => {
+    const rows = (valueRanges[idx]?.values as string[][] | undefined) ?? [];
+    sheetCache.set(name, { rows, expiresAt: now + CACHE_TTL_MS });
+    result[name] = rows;
+  });
+
+  return result;
 }
 
 export async function appendSheetRow(
@@ -116,6 +178,8 @@ export async function appendSheetRow(
       values: [values.map((v) => String(v))],
     },
   });
+
+  invalidateSheetCache(sheetName);
 }
 
 export async function updateSheetRow(
@@ -136,6 +200,8 @@ export async function updateSheetRow(
       values: [values.map((v) => String(v))],
     },
   });
+
+  invalidateSheetCache(sheetName);
 }
 
 export async function deleteSheetRow(
@@ -176,4 +242,6 @@ export async function deleteSheetRow(
       ],
     },
   });
+
+  invalidateSheetCache(sheetName);
 }

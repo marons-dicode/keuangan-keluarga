@@ -13,19 +13,9 @@ export interface InitResult {
 }
 
 let initializedInProcess = false;
+let pendingInitPromise: Promise<InitResult> | null = null;
 
-export async function initializeGoogleSheets(
-  forceCheck = false
-): Promise<InitResult> {
-  if (initializedInProcess && !forceCheck) {
-    return {
-      createdSheets: [],
-      updatedHeaders: [],
-      seededDefaults: [],
-      alreadyReady: true,
-    };
-  }
-
+async function runInitialization(): Promise<InitResult> {
   const sheets = getSheetsClient();
   const spreadsheetId = getSpreadsheetId();
 
@@ -65,14 +55,22 @@ export async function initializeGoogleSheets(
     createdSheets.push(...missingSheets);
   }
 
+  // Ambil semua header & baris default Pengaturan dalam 1 batchGet (hemat kuota!)
+  const batchRes = await sheets.spreadsheets.values.batchGet({
+    spreadsheetId,
+    ranges: [
+      ...requiredSheets.map((name) => `${name}!1:1`),
+      "Pengaturan!A2:D2",
+    ],
+  });
+
+  const valueRanges = batchRes.data.valueRanges ?? [];
   const updatedHeaders: string[] = [];
-  for (const sheetName of requiredSheets) {
+
+  for (let i = 0; i < requiredSheets.length; i++) {
+    const sheetName = requiredSheets[i];
     const expectedHeaders = [...SHEET_SCHEMAS[sheetName]];
-    const headerRes = await sheets.spreadsheets.values.get({
-      spreadsheetId,
-      range: `${sheetName}!1:1`,
-    });
-    const currentHeaders = headerRes.data.values?.[0] ?? [];
+    const currentHeaders = valueRanges[i]?.values?.[0] ?? [];
 
     const headersMatch =
       expectedHeaders.length === currentHeaders.length &&
@@ -92,13 +90,9 @@ export async function initializeGoogleSheets(
     }
   }
 
-  // Seed default Pengaturan row (10% Investasi Aman, 20% Cadangan/Hutang, 70% Biaya Hidup, 6 bulan)
   const seededDefaults: string[] = [];
-  const pengaturanRes = await sheets.spreadsheets.values.get({
-    spreadsheetId,
-    range: "Pengaturan!A2:D2",
-  });
-  if (!pengaturanRes.data.values || pengaturanRes.data.values.length === 0) {
+  const pengaturanRows = valueRanges[requiredSheets.length]?.values;
+  if (!pengaturanRows || pengaturanRows.length === 0) {
     await sheets.spreadsheets.values.update({
       spreadsheetId,
       range: "Pengaturan!A2:D2",
@@ -121,4 +115,27 @@ export async function initializeGoogleSheets(
       updatedHeaders.length === 0 &&
       seededDefaults.length === 0,
   };
+}
+
+export async function initializeGoogleSheets(
+  forceCheck = false
+): Promise<InitResult> {
+  if (initializedInProcess && !forceCheck) {
+    return {
+      createdSheets: [],
+      updatedHeaders: [],
+      seededDefaults: [],
+      alreadyReady: true,
+    };
+  }
+
+  if (pendingInitPromise && !forceCheck) {
+    return pendingInitPromise;
+  }
+
+  pendingInitPromise = runInitialization().finally(() => {
+    pendingInitPromise = null;
+  });
+
+  return pendingInitPromise;
 }
